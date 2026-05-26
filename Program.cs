@@ -6,12 +6,13 @@ namespace ModernTextViewer
         ///  The main entry point for the application.
         /// </summary>
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             // To customize application configuration such as set high DPI settings or default font,
             // see https://aka.ms/applicationconfiguration.
             ApplicationConfiguration.Initialize();
-            Application.Run(new src.Forms.MainForm());
+            string? startupFilePath = args.FirstOrDefault(arg => !string.IsNullOrWhiteSpace(arg));
+            Application.Run(new src.Forms.MainForm(startupFilePath));
         }
     }
 }

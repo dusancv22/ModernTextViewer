@@ -59,6 +59,7 @@ namespace ModernTextViewer.src.Forms
         private Label autoSaveLabel = null!;
         private Label wordCountLabel = null!;
         private FindReplaceDialog? findReplaceDialog;
+        private readonly string? startupFilePath;
         
         // Undo/Redo state tracking
         private class UndoState
@@ -80,10 +81,11 @@ namespace ModernTextViewer.src.Forms
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, int wParam, int lParam);
 
-        public MainForm()
+        public MainForm(string? startupFilePath = null)
         {
             try
             {
+                this.startupFilePath = startupFilePath;
                 InitializeComponent();
                 
                 // Initialize timers
@@ -139,13 +141,31 @@ namespace ModernTextViewer.src.Forms
             
             this.LocationChanged += Form1_LocationChanged;
 
-            this.Shown += (s, e) =>
+            this.Shown += async (s, e) =>
             {
                 textBox?.Focus();
                 textBox?.Refresh();
                 // Start auto-save timer after form is visible to avoid startup overhead
                 autoSaveTimer.Start();
+                await LoadStartupFileAsync();
             };
+        }
+
+        private async Task LoadStartupFileAsync()
+        {
+            if (string.IsNullOrWhiteSpace(startupFilePath))
+                return;
+
+            try
+            {
+                await LoadFileWithProgressAsync(startupFilePath);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error opening startup file: {ex.Message}", "Error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ResetUIState();
+            }
         }
 
         private void InitializeTitleBar()
