@@ -45,6 +45,11 @@ namespace ModernTextViewer.src.Services
                     // Load .docx files as plain text via DocxPreviewService
                     content = await DocxPreviewService.LoadDocxAsPlainTextAsync(filePath).ConfigureAwait(false);
                 }
+                else if (extension == ".doc")
+                {
+                    // Load legacy .doc files as plain text via DocPreviewService (DocSharp.Binary conversion)
+                    content = await DocPreviewService.LoadDocAsPlainTextAsync(filePath).ConfigureAwait(false);
+                }
                 else if (extension == ".nfo")
                 {
                     // Load .nfo files with special encoding detection (CP437 or Windows-1251)

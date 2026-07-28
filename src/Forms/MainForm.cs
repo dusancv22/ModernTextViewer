@@ -723,7 +723,7 @@ namespace ModernTextViewer.src.Forms
             {
                 var openDialog = new OpenFileDialog()
                 {
-                    Filter = "Text files (*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs)|*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs|Markdown files (*.md;*.markdown)|*.md;*.markdown|HTML files (*.html;*.htm)|*.html;*.htm|Word documents (*.docx)|*.docx|Mermaid diagrams (*.mmd)|*.mmd|Subtitle files (*.srt)|*.srt|NFO files (*.nfo)|*.nfo|All files (*.*)|*.*",
+                    Filter = "Text files (*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs)|*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs|Markdown files (*.md;*.markdown)|*.md;*.markdown|HTML files (*.html;*.htm)|*.html;*.htm|Word documents (*.doc;*.docx)|*.doc;*.docx|Mermaid diagrams (*.mmd)|*.mmd|Subtitle files (*.srt)|*.srt|NFO files (*.nfo)|*.nfo|All files (*.*)|*.*",
                     FilterIndex = 1,
                     Title = "Open File"
                 };
@@ -747,7 +747,7 @@ namespace ModernTextViewer.src.Forms
             {
                 var saveDialog = new SaveFileDialog()
                 {
-                    // Intentionally do not include .docx here to avoid corrupting Word documents.
+                    // Intentionally do not include .doc/.docx here to avoid corrupting Word documents.
                     Filter = "Text files (*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs)|*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs|Markdown files (*.md;*.markdown)|*.md;*.markdown|HTML files (*.html;*.htm)|*.html;*.htm|Subtitle files (*.srt)|*.srt|NFO files (*.nfo)|*.nfo|All files (*.*)|*.*",
                     FilterIndex = 1
                 };
@@ -773,9 +773,9 @@ namespace ModernTextViewer.src.Forms
             }
 
             // Prevent accidental overwrite of binary Word documents
-            if (IsDocxFile())
+            if (IsWordDocumentFile())
             {
-                autoSaveLabel.Text = "Quick save is not supported for .docx files. Use 'Save As' to save as text.";
+                autoSaveLabel.Text = "Quick save is not supported for Word documents. Use 'Save As' to save as text.";
                 return;
             }
             
@@ -1008,15 +1008,15 @@ namespace ModernTextViewer.src.Forms
         }
 
         /// <summary>
-        /// Checks if the current file is a DOCX file
+        /// Checks if the current file is a Word document (.doc or .docx)
         /// </summary>
-        private bool IsDocxFile()
+        private bool IsWordDocumentFile()
         {
             if (string.IsNullOrEmpty(document.FilePath))
                 return false;
 
             string extension = Path.GetExtension(document.FilePath).ToLowerInvariant();
-            return extension == ".docx";
+            return extension == ".docx" || extension == ".doc";
         }
 
         /// <summary>
@@ -1164,8 +1164,8 @@ namespace ModernTextViewer.src.Forms
         {
             if (!string.IsNullOrEmpty(document.FilePath) && document.IsDirty)
             {
-                // Skip autosave for .docx files to avoid corrupting Word documents
-                if (IsDocxFile())
+                // Skip autosave for Word documents to avoid corrupting them
+                if (IsWordDocumentFile())
                 {
                     return;
                 }

@@ -98,6 +98,7 @@ namespace ModernTextViewer.src.Models
         /// <item>.markdown</item>
         /// <item>.html</item>
         /// <item>.htm</item>
+        /// <item>.doc</item>
         /// <item>.docx</item>
         /// <item>.mmd</item>
         /// </list>
@@ -125,11 +126,12 @@ namespace ModernTextViewer.src.Models
             // Convert to lowercase for case-insensitive comparison
             extension = extension.ToLowerInvariant();
 
-            // Support preview for Markdown, HTML, DOCX, and Mermaid files
+            // Support preview for Markdown, HTML, Word, and Mermaid files
             return extension == ".md"
                 || extension == ".markdown"
                 || extension == ".html"
                 || extension == ".htm"
+                || extension == ".doc"
                 || extension == ".docx"
                 || extension == ".mmd";
         }

@@ -28,6 +28,23 @@ namespace ModernTextViewer.src.Services
             return Task.FromResult(ExtractPlainText(filePath));
         }
 
+        /// <summary>
+        /// Extracts plain text from an in-memory .docx package (e.g. one produced by converting a legacy .doc file).
+        /// </summary>
+        public static string ExtractPlainTextFromStream(Stream docxStream)
+        {
+            try
+            {
+                using var zip = new ZipArchive(docxStream, ZipArchiveMode.Read, leaveOpen: true);
+                return ExtractPlainTextFromArchive(zip);
+            }
+            catch
+            {
+                // On any parse error, fall back to an empty string so the caller can handle gracefully.
+                return string.Empty;
+            }
+        }
+
         private static string ExtractPlainText(string filePath)
         {
             if (!File.Exists(filePath))
@@ -36,6 +53,19 @@ namespace ModernTextViewer.src.Services
             try
             {
                 using var zip = ZipFile.OpenRead(filePath);
+                return ExtractPlainTextFromArchive(zip);
+            }
+            catch
+            {
+                // On any parse error, fall back to an empty string so the caller can handle gracefully.
+                return string.Empty;
+            }
+        }
+
+        private static string ExtractPlainTextFromArchive(ZipArchive zip)
+        {
+            try
+            {
                 var entry = zip.GetEntry("word/document.xml");
                 if (entry == null)
                 {
