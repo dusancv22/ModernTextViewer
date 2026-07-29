@@ -37,6 +37,7 @@ namespace ModernTextViewer.src.Forms
         private Button fontButton = null!;
         private Button hyperlinkButton = null!;
         private Button pdfExportButton = null!;
+        private Button a4ResizeButton = null!;
         private Button themeToggleButton = null!;
         private WebView2? webView;
         private Panel? webViewParentPanel;
@@ -515,6 +516,23 @@ namespace ModernTextViewer.src.Forms
             pdfExportButton.MouseEnter += PdfExportButton_MouseEnter;
             pdfExportButton.MouseLeave += PdfExportButton_MouseLeave;
 
+            a4ResizeButton = new Button
+            {
+                Text = "📐",
+                Width = 25,
+                Height = 20,
+                Dock = DockStyle.Left,
+                FlatStyle = FlatStyle.Flat,
+                Font = CachedSegoe10,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, 0, 0, 0),
+                ForeColor = isDarkMode ? Color.FromArgb(200, 180, 255) : Color.MediumPurple
+            };
+
+            a4ResizeButton.FlatAppearance.BorderSize = 0;
+            a4ResizeButton.Click += A4ResizeButton_Click;
+            buttonToolTip.SetToolTip(a4ResizeButton, "Resize window to A4 ratio");
+
             themeToggleButton = new Button
             {
                 Text = isDarkMode ? "☀️" : "🌙",
@@ -563,6 +581,7 @@ namespace ModernTextViewer.src.Forms
             quickSaveButton.Click += QuickSaveButton_Click;
             
             // Left-side buttons - Final order after swaps
+            bottomToolbar.Controls.Add(a4ResizeButton);     // A4 window resize
             bottomToolbar.Controls.Add(pdfExportButton);    // PDF Export
             bottomToolbar.Controls.Add(previewToggleButton); // Preview Toggle (swapped with Save As)
             bottomToolbar.Controls.Add(hyperlinkButton);    // Hyperlink (swapped with Quick Save)
@@ -1124,19 +1143,24 @@ namespace ModernTextViewer.src.Forms
             textBox.Focus();
         }
 
+        /// <summary>
+        /// File extensions accepted via drag and drop, kept in sync with the Open dialog filter.
+        /// </summary>
+        private static readonly HashSet<string> DragDropExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".txt", ".log", ".csv", ".json", ".xml", ".ini", ".config", ".cs",
+            ".md", ".markdown", ".html", ".htm", ".doc", ".docx", ".mmd", ".srt", ".nfo"
+        };
+
         private void TextBox_DragEnter(object? sender, DragEventArgs e)
         {
             if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
             {
                 string[]? files = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (files?.Length == 1)
+                if (files?.Length == 1 && DragDropExtensions.Contains(Path.GetExtension(files[0])))
                 {
-                    string ext = Path.GetExtension(files[0]).ToLowerInvariant();
-                    if (ext == ".txt" || ext == ".srt" || ext == ".md" || ext == ".markdown" || ext == ".html" || ext == ".htm" || ext == ".nfo")
-                    {
-                        e.Effect = DragDropEffects.Copy;
-                        return;
-                    }
+                    e.Effect = DragDropEffects.Copy;
+                    return;
                 }
             }
             e.Effect = DragDropEffects.None;
@@ -1158,6 +1182,36 @@ namespace ModernTextViewer.src.Forms
                     ResetUIState();
                 }
             }
+        }
+
+        /// <summary>
+        /// Resizes the window to A4 portrait proportions (210:297), keeping the current
+        /// height where possible and clamping to the screen working area.
+        /// </summary>
+        private void A4ResizeButton_Click(object? sender, EventArgs e)
+        {
+            const double a4Ratio = 210.0 / 297.0; // width / height, portrait
+
+            if (this.WindowState == FormWindowState.Maximized)
+            {
+                this.WindowState = FormWindowState.Normal;
+            }
+
+            var workArea = Screen.FromControl(this).WorkingArea;
+            int height = Math.Min(this.Height, workArea.Height);
+            int width = (int)Math.Round(height * a4Ratio);
+            if (width > workArea.Width)
+            {
+                width = workArea.Width;
+                height = (int)Math.Round(width / a4Ratio);
+            }
+
+            this.Size = new Size(width, height);
+
+            // Keep the window fully visible on screen
+            int x = Math.Max(workArea.Left, Math.Min(this.Left, workArea.Right - width));
+            int y = Math.Max(workArea.Top, Math.Min(this.Top, workArea.Bottom - height));
+            this.Location = new Point(x, y);
         }
 
         private async void AutoSaveTimer_Tick(object? sender, EventArgs e)
@@ -1616,7 +1670,8 @@ namespace ModernTextViewer.src.Forms
             fontButton.ForeColor = isDarkMode ? Color.FromArgb(180, 180, 255) : Color.RoyalBlue;
             hyperlinkButton.ForeColor = isDarkMode ? Color.FromArgb(100, 200, 255) : Color.Blue;
             pdfExportButton.ForeColor = isDarkMode ? Color.FromArgb(255, 150, 150) : Color.FromArgb(200, 50, 50);
-            
+            a4ResizeButton.ForeColor = isDarkMode ? Color.FromArgb(200, 180, 255) : Color.MediumPurple;
+
             // Update preview toggle button
             previewToggleButton.ForeColor = isDarkMode ? Color.FromArgb(130, 200, 255) : Color.DarkBlue;
             
