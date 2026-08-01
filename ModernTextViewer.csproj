@@ -9,6 +9,8 @@
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>ModernTextViewer</RootNamespace>
+    <!-- Pre-compile IL to native code at publish time for faster cold startup -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <!--
       MSB3277: The WebView2 package bundles an unused WPF assembly that references
       WindowsBase 5.0.0.0, conflicting with the 4.0.0.0 from .NET 8. This app only

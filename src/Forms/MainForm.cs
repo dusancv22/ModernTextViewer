@@ -44,6 +44,8 @@ namespace ModernTextViewer.src.Forms
         private ContextMenuStrip? textBoxContextMenu;
         private string lastTextContent = string.Empty;
         private ToolTip buttonToolTip = null!;
+        private TaskCompletionSource<bool>? pendingNavigation;
+        private string? previewTempFile;
         private int lastSelectionStart = 0;
         private const int RESIZE_BORDER = 8;
         private const int TITLE_BAR_WIDTH = 32;
@@ -74,6 +76,9 @@ namespace ModernTextViewer.src.Forms
         private Stack<UndoState> undoStack = new Stack<UndoState>();
         private Stack<UndoState> redoStack = new Stack<UndoState>();
         private bool isUndoRedoOperation = false;
+        private DateTime lastUndoSnapshotTime = DateTime.MinValue;
+        private const int UNDO_SNAPSHOT_THROTTLE_MS = 500;
+        private const int MAX_UNDO_STATES = 100;
         private System.Windows.Forms.Timer hyperlinkUpdateTimer;
 
         [DllImport("user32.dll")]
@@ -329,28 +334,22 @@ namespace ModernTextViewer.src.Forms
                 if (Math.Abs(newSize - currentFontSize) > 0.01f)
                 {
                     currentFontSize = newSize;
-                    
+
                     int selectionStart = textBox.SelectionStart;
                     int selectionLength = textBox.SelectionLength;
 
                     if (selectionLength > 0)
                     {
-                        // Preserve the style of each character in the selection
-                        for (int i = selectionStart; i < selectionStart + selectionLength; i++)
-                        {
-                            textBox.Select(i, 1);
-                            Font currentCharFont = textBox.SelectionFont ?? textBox.Font;
-                            FontStyle currentStyle = currentCharFont.Style;
-                            using var newFont = new Font(currentCharFont.FontFamily, currentFontSize, currentStyle);
-                            textBox.SelectionFont = newFont;
-                        }
+                        // Resize the selection while preserving per-run styles
+                        ApplyFontTransformToSelection(selectionStart, selectionLength,
+                            f => new Font(f.FontFamily, currentFontSize, f.Style));
                     }
                     else
                     {
-                        // Change entire textbox while preserving style
+                        // Change entire textbox while preserving style.
+                        // Note: the control keeps a reference to this font, so it must NOT be disposed here.
                         FontStyle currentStyle = textBox.Font.Style;
-                        using var newFont = new Font(textBox.Font.FontFamily, currentFontSize, currentStyle);
-                        textBox.Font = newFont;
+                        textBox.Font = new Font(textBox.Font.FontFamily, currentFontSize, currentStyle);
                     }
 
                     // Restore the original selection
@@ -813,7 +812,7 @@ namespace ModernTextViewer.src.Forms
             try
             {
                 autoSaveLabel.Text = "Opening file...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 // Get file info for progress calculation
                 var fileInfo = new FileInfo(filePath);
@@ -826,7 +825,7 @@ namespace ModernTextViewer.src.Forms
                     {
                         var percentage = (int)((double)progressInfo.bytesRead / progressInfo.totalBytes * 100);
                         autoSaveLabel.Text = $"Loading {fileName}... {percentage}%";
-                        Application.DoEvents();
+                        autoSaveLabel.Refresh();
                     }
                 });
                 
@@ -834,7 +833,7 @@ namespace ModernTextViewer.src.Forms
                 if (fileInfo.Length > 1024 * 1024) // 1MB threshold
                 {
                     autoSaveLabel.Text = $"Loading large file {fileName}...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                 }
                 
                 // Load with progress callbacks
@@ -844,7 +843,7 @@ namespace ModernTextViewer.src.Forms
                 if (content.Length > 50000) // Large content threshold
                 {
                     autoSaveLabel.Text = "Processing content...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                 }
                 
                 // Update document and UI
@@ -856,7 +855,7 @@ namespace ModernTextViewer.src.Forms
                 
                 // Update UI components with progress feedback
                 autoSaveLabel.Text = "Updating display...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 UpdateHyperlinkRendering();
                 UpdateWordCount();
@@ -900,7 +899,7 @@ namespace ModernTextViewer.src.Forms
             {
                 var fileName = Path.GetFileName(filePath);
                 autoSaveLabel.Text = $"Saving {fileName}...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 // Ensure document content is current before saving
                 SyncContentForSave();
@@ -909,14 +908,14 @@ namespace ModernTextViewer.src.Forms
                 var progress = new Progress<int>(percentage =>
                 {
                     autoSaveLabel.Text = $"Saving {fileName}... {percentage}%";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                 });
                 
                 // Show immediate feedback for large content
                 if (document.Content.Length > 50000) // Large content threshold
                 {
                     autoSaveLabel.Text = $"Preparing large content for save...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                 }
                 
                 // Save with progress callbacks
@@ -1070,9 +1069,16 @@ namespace ModernTextViewer.src.Forms
                 return true;
             }
             
+            // Use the custom undo/redo system so hyperlink state is restored alongside text
             if (keyData == (Keys.Control | Keys.Z))
             {
-                textBox.Undo();
+                PerformUndo();
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z))
+            {
+                PerformRedo();
                 return true;
             }
             
@@ -1272,31 +1278,6 @@ namespace ModernTextViewer.src.Forms
             }
         }
 
-        private void TitleBar_MouseDown(object? sender, MouseEventArgs e)
-        {
-            try
-            {
-                if (e.Button == MouseButtons.Left)
-                {
-                    if (e.Clicks == 2)
-                    {
-                        maximizeButton.PerformClick();
-                    }
-                    else
-                    {
-                        if (ReleaseCapture())
-                        {
-                            _ = SendMessage(this.Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error in TitleBar_MouseDown: {ex.Message}");
-            }
-        }
-
         protected override void OnSizeChanged(EventArgs e)
         {
             base.OnSizeChanged(e);
@@ -1354,6 +1335,13 @@ namespace ModernTextViewer.src.Forms
 
         private void CleanupResources()
         {
+            // Remove the large-preview temp file if one was created
+            if (previewTempFile != null)
+            {
+                try { File.Delete(previewTempFile); }
+                catch (Exception ex) { Debug.WriteLine($"Failed to delete preview temp file: {ex.Message}"); }
+            }
+
             findReplaceDialog?.Dispose();
             autoSaveTimer?.Dispose();
             hyperlinkUpdateTimer?.Dispose();
@@ -1427,6 +1415,70 @@ namespace ModernTextViewer.src.Forms
             }
         }
 
+        /// <summary>
+        /// Applies a font transform to a selection range efficiently. Instead of one
+        /// selection + font operation per character, consecutive characters that share
+        /// the same font are grouped into runs and updated with a single operation.
+        /// Redraw is suspended during the update to avoid flicker on large selections.
+        /// </summary>
+        /// <param name="start">Selection start index</param>
+        /// <param name="length">Selection length</param>
+        /// <param name="transform">Produces the new font from a run's current font</param>
+        private void ApplyFontTransformToSelection(int start, int length, Func<Font, Font> transform)
+        {
+            int end = start + length;
+            SendMessage(textBox.Handle, WM_SETREDRAW, 0, 0);
+            try
+            {
+                // Fast path: uniform formatting across the whole selection
+                textBox.Select(start, length);
+                if (textBox.SelectionFont is Font uniformFont)
+                {
+                    using var newFont = transform(uniformFont);
+                    textBox.SelectionFont = newFont;
+                    return;
+                }
+
+                // Mixed formatting: probe each character once, apply once per run
+                int runStart = start;
+                Font? runFont = null;
+                for (int i = start; i < end; i++)
+                {
+                    textBox.Select(i, 1);
+                    Font charFont = textBox.SelectionFont ?? textBox.Font;
+
+                    if (runFont == null)
+                    {
+                        runFont = charFont;
+                    }
+                    else if (!charFont.Equals(runFont))
+                    {
+                        ApplyFontToRun(runStart, i - runStart, runFont, transform);
+                        runStart = i;
+                        runFont = charFont;
+                    }
+                }
+
+                if (runFont != null)
+                {
+                    ApplyFontToRun(runStart, end - runStart, runFont, transform);
+                }
+            }
+            finally
+            {
+                SendMessage(textBox.Handle, WM_SETREDRAW, 1, 0);
+                textBox.Invalidate();
+            }
+        }
+
+        private void ApplyFontToRun(int start, int length, Font baseFont, Func<Font, Font> transform)
+        {
+            textBox.Select(start, length);
+            // SelectionFont copies the font into the control's RTF state, so disposing is safe
+            using var newFont = transform(baseFont);
+            textBox.SelectionFont = newFont;
+        }
+
         private void ApplyFontSelection(Font newFont)
         {
             int selectionStart = textBox.SelectionStart;
@@ -1434,15 +1486,9 @@ namespace ModernTextViewer.src.Forms
 
             if (selectionLength > 0)
             {
-                // Apply to selection while preserving other styles
-                for (int i = selectionStart; i < selectionStart + selectionLength; i++)
-                {
-                    textBox.Select(i, 1);
-                    Font currentCharFont = textBox.SelectionFont ?? textBox.Font;
-                    FontStyle combinedStyle = newFont.Style | (currentCharFont.Style & ~FontStyle.Regular);
-                    var updatedFont = new Font(newFont.FontFamily, newFont.Size, combinedStyle);
-                    textBox.SelectionFont = updatedFont;
-                }
+                // Apply to selection while preserving each run's existing style bits
+                ApplyFontTransformToSelection(selectionStart, selectionLength,
+                    f => new Font(newFont.FontFamily, newFont.Size, newFont.Style | f.Style));
             }
             else
             {
@@ -1502,7 +1548,7 @@ namespace ModernTextViewer.src.Forms
 
                 // Step 1: Basic UI colors
                 autoSaveLabel.Text = $"Applying {themeName} theme...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
 
                 // Update form colors (instant)
                 this.BackColor = isDarkMode ? darkBackColor : Color.White;
@@ -1524,26 +1570,26 @@ namespace ModernTextViewer.src.Forms
                 if (isLargeContent)
                 {
                     autoSaveLabel.Text = $"Updating text colors for {themeName} theme...";
-                    Application.DoEvents();
-                    await UpdateTextColorsAsync();
+                    autoSaveLabel.Refresh();
+                    UpdateTextColors();
                 }
 
                 // Step 3: UI components
                 autoSaveLabel.Text = $"Updating interface for {themeName} theme...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 UpdateUIComponents();
 
                 // Step 4: Preview mode theme (if active)
                 if (hasPreview && webView?.CoreWebView2 != null)
                 {
                     autoSaveLabel.Text = $"Updating preview for {themeName} theme...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                     await UpdatePreviewTheme();
                 }
                 
                 // Step 5: Final refresh
                 autoSaveLabel.Text = "Finalizing theme...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 this.Refresh();
                 
                 // Final success message
@@ -1572,27 +1618,29 @@ namespace ModernTextViewer.src.Forms
             }
         }
 
-        private async Task UpdateTextColorsAsync()
+        private void UpdateTextColors()
         {
-            if (textBox.Text.Length == 0) return;
+            int textLength = textBox.TextLength;
+            if (textLength == 0) return;
 
             // Save current selection
             int selectionStart = textBox.SelectionStart;
             int selectionLength = textBox.SelectionLength;
 
-            // Suspend layout and drawing for maximum performance
+            // Suspend layout and drawing for maximum performance.
+            // All work runs on the UI thread; the bulk selection operations below are
+            // fast because redraw is suspended.
             textBox.SuspendLayout();
             SendMessage(textBox.Handle, WM_SETREDRAW, 0, 0);
 
             try
             {
-                // For better performance with ConfigureAwait(false)
-                await Task.Run(() => ApplyBulkTextColoring()).ConfigureAwait(false);
-                
-                // Apply hyperlink colors after bulk coloring (on UI thread)
+                ApplyBulkTextColoring(textLength);
+
+                // Apply hyperlink colors after bulk coloring
                 foreach (var hyperlink in document.Hyperlinks)
                 {
-                    if (hyperlink.StartIndex >= 0 && hyperlink.EndIndex <= textBox.Text.Length)
+                    if (hyperlink.StartIndex >= 0 && hyperlink.EndIndex <= textLength)
                     {
                         textBox.Select(hyperlink.StartIndex, hyperlink.Length);
                         textBox.SelectionColor = isDarkMode ? Color.FromArgb(77, 166, 255) : Color.Blue;
@@ -1611,51 +1659,45 @@ namespace ModernTextViewer.src.Forms
             }
         }
 
-        private void ApplyBulkTextColoring()
+        private void ApplyBulkTextColoring(int textLength)
         {
+            Color defaultColor = isDarkMode ? darkForeColor : Color.Black;
+
             if (document.Hyperlinks.Count == 0)
             {
                 // Fastest path: no hyperlinks, set entire text color at once
-                this.Invoke((Action)(() =>
-                {
-                    textBox.SelectAll();
-                    textBox.SelectionColor = isDarkMode ? darkForeColor : Color.Black;
-                }));
+                textBox.SelectAll();
+                textBox.SelectionColor = defaultColor;
                 return;
             }
 
             // Create sorted list of hyperlink ranges for efficient processing
             var hyperlinkRanges = document.Hyperlinks
-                .Where(h => h.StartIndex >= 0 && h.EndIndex <= textBox.Text.Length)
+                .Where(h => h.StartIndex >= 0 && h.EndIndex <= textLength)
                 .OrderBy(h => h.StartIndex)
                 .ToList();
 
-            this.Invoke((Action)(() =>
+            // Process text in bulk segments between hyperlinks
+            int currentPos = 0;
+
+            foreach (var hyperlink in hyperlinkRanges)
             {
-                // Process text in bulk segments between hyperlinks
-                int currentPos = 0;
-                Color defaultColor = isDarkMode ? darkForeColor : Color.Black;
-
-                foreach (var hyperlink in hyperlinkRanges)
+                // Color text segment before this hyperlink
+                if (currentPos < hyperlink.StartIndex)
                 {
-                    // Color text segment before this hyperlink
-                    if (currentPos < hyperlink.StartIndex)
-                    {
-                        int segmentLength = hyperlink.StartIndex - currentPos;
-                        textBox.Select(currentPos, segmentLength);
-                        textBox.SelectionColor = defaultColor;
-                    }
-                    currentPos = hyperlink.EndIndex;
-                }
-
-                // Color remaining text after last hyperlink
-                if (currentPos < textBox.Text.Length)
-                {
-                    int remainingLength = textBox.Text.Length - currentPos;
-                    textBox.Select(currentPos, remainingLength);
+                    int segmentLength = hyperlink.StartIndex - currentPos;
+                    textBox.Select(currentPos, segmentLength);
                     textBox.SelectionColor = defaultColor;
                 }
-            }));
+                currentPos = hyperlink.EndIndex;
+            }
+
+            // Color remaining text after last hyperlink
+            if (currentPos < textLength)
+            {
+                textBox.Select(currentPos, textLength - currentPos);
+                textBox.SelectionColor = defaultColor;
+            }
         }
 
         private void UpdateUIComponents()
@@ -1746,13 +1788,16 @@ namespace ModernTextViewer.src.Forms
             
             undoStack.Push(state);
             redoStack.Clear(); // Clear redo stack when new action is performed
-            
-            // Limit undo stack size
-            while (undoStack.Count > 100)
+            lastUndoSnapshotTime = DateTime.UtcNow;
+
+            // Limit undo stack size by dropping the oldest state.
+            // Stack.ToArray() returns newest-first, so push back in reverse
+            // order (skipping the oldest) to preserve history order.
+            if (undoStack.Count > MAX_UNDO_STATES)
             {
                 var items = undoStack.ToArray();
                 undoStack.Clear();
-                for (int i = 0; i < items.Length - 1; i++)
+                for (int i = MAX_UNDO_STATES - 1; i >= 0; i--)
                 {
                     undoStack.Push(items[i]);
                 }
@@ -1961,7 +2006,7 @@ namespace ModernTextViewer.src.Forms
         {
             if (!document.SupportsPreview() && !document.IsPreviewMode)
             {
-                MessageBox.Show("PDF export is only available for Markdown (.md, .markdown) and HTML (.html, .htm) content.", 
+                MessageBox.Show("PDF export is only available for Markdown (.md, .markdown), HTML (.html, .htm), Word (.doc, .docx), and Mermaid (.mmd) content.",
                     "PDF Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -1972,40 +2017,33 @@ namespace ModernTextViewer.src.Forms
                 pdfExportButton.Enabled = false;
                 this.Cursor = Cursors.WaitCursor;
                 autoSaveLabel.Text = "Preparing PDF export...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
 
                 // Switch to preview mode if not already in it
                 if (!document.IsPreviewMode)
                 {
                     autoSaveLabel.Text = "Switching to preview mode...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                     await SwitchToPreviewMode();
-                    
-                    // Add a small delay to ensure the preview is fully loaded
-                    // This is necessary because ShowPreviewMode starts navigation but doesn't wait for completion
-                    await Task.Delay(500);
                 }
 
                 // Ensure WebView2 is initialized and ready
                 if (webView?.CoreWebView2 == null)
                 {
                     autoSaveLabel.Text = "Initializing preview...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                     await InitializeWebView();
-
-                    // Additional delay after initialization
-                    await Task.Delay(300);
                 }
 
                 // Final check and open print dialog
                 if (webView?.CoreWebView2 != null)
                 {
                     autoSaveLabel.Text = "Opening print dialog...";
-                    Application.DoEvents();
-                    
-                    // Small delay to ensure WebView2 is fully ready
-                    await Task.Delay(200);
-                    
+                    autoSaveLabel.Refresh();
+
+                    // Wait until the preview content has actually finished loading
+                    await WaitForPendingNavigationAsync();
+
                     // Open the Windows print dialog which allows saving as PDF
                     webView.CoreWebView2.ShowPrintUI();
                     
@@ -2200,44 +2238,34 @@ namespace ModernTextViewer.src.Forms
 
         private void TextBox_KeyDown(object? sender, KeyEventArgs e)
         {
-            // Handle Ctrl+Z for undo
-            if (e.Control && e.KeyCode == Keys.Z && !e.Shift)
-            {
-                e.Handled = true;
-                e.SuppressKeyPress = true;
-                PerformUndo();
-                return;
-            }
-            
-            // Handle Ctrl+Y or Ctrl+Shift+Z for redo
-            if ((e.Control && e.KeyCode == Keys.Y) || (e.Control && e.Shift && e.KeyCode == Keys.Z))
-            {
-                e.Handled = true;
-                e.SuppressKeyPress = true;
-                PerformRedo();
-                return;
-            }
-            
+            // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z are handled in ProcessCmdKey via the custom undo system
+
             // Handle Ctrl+V for paste
             if (e.Control && e.KeyCode == Keys.V)
             {
                 SaveUndoState(); // Save state before paste
             }
-            
+
             // Handle Ctrl+X for cut
             if (e.Control && e.KeyCode == Keys.X)
             {
                 SaveUndoState(); // Save state before cut
             }
-            
-            // Save state before any text-modifying key
-            if (!e.Control && !isUndoRedoOperation && 
-                (char.IsLetterOrDigit((char)e.KeyValue) || 
-                 e.KeyCode == Keys.Delete || e.KeyCode == Keys.Back ||
-                 e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space ||
-                 e.KeyCode == Keys.Tab))
+
+            // Save state before text-modifying keys. Boundary keys (Enter, Delete, etc.) always
+            // snapshot; plain typing is throttled to avoid an O(n) full-text copy per keystroke.
+            if (!e.Control && !isUndoRedoOperation)
             {
-                SaveUndoState();
+                bool isBoundaryKey = e.KeyCode == Keys.Delete || e.KeyCode == Keys.Back ||
+                                     e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space ||
+                                     e.KeyCode == Keys.Tab;
+                bool isTypingKey = char.IsLetterOrDigit((char)e.KeyValue);
+
+                if (isBoundaryKey ||
+                    (isTypingKey && (DateTime.UtcNow - lastUndoSnapshotTime).TotalMilliseconds >= UNDO_SNAPSHOT_THROTTLE_MS))
+                {
+                    SaveUndoState();
+                }
             }
             
             // Handle Ctrl+K for hyperlink dialog
@@ -2271,38 +2299,54 @@ namespace ModernTextViewer.src.Forms
             }
         }
 
-        private int CountWords(string text)
+        private static int CountWords(string text)
         {
-            if (string.IsNullOrWhiteSpace(text))
-                return 0;
+            // Allocation-free word count (equivalent to splitting on ' ', '\t', '\n', '\r')
+            int count = 0;
+            bool inWord = false;
 
-            return text.Split(new char[] { ' ', '\t', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Length;
+            foreach (char c in text)
+            {
+                if (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+                {
+                    inWord = false;
+                }
+                else if (!inWord)
+                {
+                    inWord = true;
+                    count++;
+                }
+            }
+
+            return count;
         }
 
-        private void UpdateWordCount()
+        private void UpdateWordCount() => UpdateWordCount(textBox.Text);
+
+        private void UpdateWordCount(string text)
         {
             if (wordCountLabel != null)
             {
-                int wordCount = CountWords(textBox.Text);
-                wordCountLabel.Text = $"Words: {wordCount}";
+                wordCountLabel.Text = $"Words: {CountWords(text)}";
             }
         }
 
         private void TextBox_TextChanged(object? sender, EventArgs e)
         {
             if (isUndoRedoOperation) return;
-            
-            document.IsDirty = true;
-            
-            // Sync content with document model
-            document.Content = textBox.Text;
-            
-            // Update word count in real-time
-            UpdateWordCount();
-            
-            // Calculate the change in text
+
+            // Read the text once per event - the RichTextBox.Text getter extracts the
+            // full document from the control and is expensive for large files
             string currentText = textBox.Text;
             int currentSelectionStart = textBox.SelectionStart;
+
+            document.IsDirty = true;
+
+            // Sync content with document model
+            document.Content = currentText;
+
+            // Update word count in real-time
+            UpdateWordCount(currentText);
             
             // Simple heuristic: if selection moved forward and text is longer, insertion occurred
             // if selection stayed same/moved back and text is shorter, deletion occurred
@@ -2452,7 +2496,7 @@ namespace ModernTextViewer.src.Forms
         /// <item>Verifies the file supports preview mode (Markdown or HTML extensions)</item>
         /// <item>Shows appropriate error messages for unsupported scenarios</item>
         /// </list>
-        /// If all validations pass, calls <see cref="SwitchViewMode"/> to toggle between modes.
+        /// If all validations pass, calls <see cref="SwitchViewModeWithProgress"/> to toggle between modes.
         /// </remarks>
         private async void PreviewToggleButton_Click(object? sender, EventArgs e)
         {
@@ -2465,7 +2509,7 @@ namespace ModernTextViewer.src.Forms
                 // Check if a file is open
                 if (string.IsNullOrEmpty(document.FilePath) && string.IsNullOrEmpty(textBox.Text.Trim()))
                 {
-                    MessageBox.Show("Please open a Markdown or HTML file, or type some content to use preview mode.", 
+                    MessageBox.Show("Please open a Markdown, HTML, Word, or Mermaid file, or type some content to use preview mode.",
                         "No Content to Preview", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
@@ -2473,7 +2517,7 @@ namespace ModernTextViewer.src.Forms
                 // Check if current file supports preview
                 if (!document.SupportsPreview() && !string.IsNullOrEmpty(document.FilePath))
                 {
-                    MessageBox.Show("Preview is only available for Markdown (.md, .markdown) and HTML (.html, .htm) files.\n\nCurrent file type is not supported.", 
+                    MessageBox.Show("Preview is only available for Markdown (.md, .markdown), HTML (.html, .htm), Word (.doc, .docx), and Mermaid (.mmd) files.\n\nCurrent file type is not supported.",
                         "Preview Not Available", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
@@ -2531,18 +2575,6 @@ namespace ModernTextViewer.src.Forms
             }
         }
 
-        private async Task SwitchViewMode()
-        {
-            if (document.IsPreviewMode)
-            {
-                await ShowPreviewMode();
-            }
-            else
-            {
-                ShowRawMode();
-            }
-        }
-
         private async Task SwitchToPreviewMode()
         {
             if (!document.IsPreviewMode)
@@ -2563,13 +2595,13 @@ namespace ModernTextViewer.src.Forms
                 if (document.IsPreviewMode)
                 {
                     autoSaveLabel.Text = "Switching to preview mode...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                     await ShowPreviewMode();
                 }
                 else
                 {
                     autoSaveLabel.Text = "Switching to raw mode...";
-                    Application.DoEvents();
+                    autoSaveLabel.Refresh();
                     ShowRawMode();
                     autoSaveLabel.Text = "Raw mode active";
                     
@@ -2660,7 +2692,7 @@ namespace ModernTextViewer.src.Forms
                 {
                     autoSaveLabel.Text = "Generating preview...";
                 }
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 // Generate optimized HTML or navigate to an HTML file, depending on type
                 bool isHtmlFile = IsHtmlFile();
@@ -2690,7 +2722,7 @@ namespace ModernTextViewer.src.Forms
                     if (isLargeContent)
                     {
                         autoSaveLabel.Text = "Loading preview...";
-                        Application.DoEvents();
+                        autoSaveLabel.Refresh();
                     }
 
                     // Optimized navigation for large content
@@ -2699,7 +2731,7 @@ namespace ModernTextViewer.src.Forms
                 
                 // Update progress for final steps
                 autoSaveLabel.Text = "Finalizing preview...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 // Hide textBox, show webView
                 textBox.Visible = false;
@@ -2826,14 +2858,14 @@ namespace ModernTextViewer.src.Forms
 
                 // Step 1: Start initialization
                 autoSaveLabel.Text = "Starting WebView2 initialization...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
 
                 // Add timeout to prevent hanging
                 var timeoutTask = Task.Delay(TimeSpan.FromSeconds(10));
                 var initTask = webView!.EnsureCoreWebView2Async();
                 
                 autoSaveLabel.Text = "Connecting to WebView2 runtime...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 var completedTask = await Task.WhenAny(initTask, timeoutTask);
                 if (completedTask == timeoutTask)
@@ -2846,7 +2878,7 @@ namespace ModernTextViewer.src.Forms
                 
                 // Step 2: Configure settings
                 autoSaveLabel.Text = "Configuring WebView2 settings...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 // Configure basic settings
                 if (webView.CoreWebView2 != null)
@@ -2873,12 +2905,15 @@ namespace ModernTextViewer.src.Forms
                         {
                             System.Diagnostics.Debug.WriteLine($"WebView2 navigation failed: {args.WebErrorStatus}");
                         }
+
+                        // Signal any caller waiting for the current navigation to finish
+                        pendingNavigation?.TrySetResult(args.IsSuccess);
                     };
                 }
                 
                 // Step 3: Finalization
                 autoSaveLabel.Text = "WebView2 ready for preview...";
-                Application.DoEvents();
+                autoSaveLabel.Refresh();
                 
                 isWebViewInitialized = true;
                 UpdatePdfExportButtonState();
@@ -3037,8 +3072,9 @@ namespace ModernTextViewer.src.Forms
         }
 
         /// <summary>
-        /// Optimized HTML navigation method that handles large content with progressive loading.
-        /// Implements chunking strategy to reduce WebView2 parsing time for large documents.
+        /// Navigates WebView2 to generated HTML content. Content larger than
+        /// NavigateToString's ~2MB limit is written to a temp file and navigated
+        /// via file URI instead, so very large previews render reliably.
         /// </summary>
         /// <param name="html">The HTML content to navigate to</param>
         /// <returns>A task representing the asynchronous navigation operation</returns>
@@ -3049,16 +3085,20 @@ namespace ModernTextViewer.src.Forms
                 throw new InvalidOperationException("WebView2 is not initialized");
             }
 
-            const int LARGE_HTML_THRESHOLD = 50000; // 50KB threshold for optimization
+            // NavigateToString fails for content approaching 2MB; use a temp file beyond this
+            const int NAVIGATE_TO_STRING_LIMIT = 1_500_000;
 
-            if (html.Length > LARGE_HTML_THRESHOLD)
+            BeginTrackedNavigation();
+
+            if (html.Length > NAVIGATE_TO_STRING_LIMIT)
             {
-                // Use optimized navigation for large content
-                await NavigateLargeContentOptimized(html);
+                previewTempFile ??= Path.Combine(Path.GetTempPath(),
+                    $"ModernTextViewer_preview_{Environment.ProcessId}.html");
+                await File.WriteAllTextAsync(previewTempFile, html);
+                webView.CoreWebView2.Navigate(new Uri(previewTempFile).AbsoluteUri);
             }
             else
             {
-                // Standard navigation for smaller content
                 webView.NavigateToString(html);
             }
         }
@@ -3076,77 +3116,31 @@ namespace ModernTextViewer.src.Forms
                 throw new InvalidOperationException("WebView2 is not initialized");
             }
 
+            BeginTrackedNavigation();
             var uri = new Uri(filePath);
             webView.CoreWebView2.Navigate(uri.AbsoluteUri);
             return Task.CompletedTask;
         }
-        
+
         /// <summary>
-        /// Specialized navigation method for large HTML content using progressive loading.
-        /// Implements content virtualization to improve initial render performance.
+        /// Marks the start of a navigation so callers can await its completion
+        /// via <see cref="WaitForPendingNavigationAsync"/>.
         /// </summary>
-        /// <param name="html">Large HTML content to navigate to</param>
-        /// <returns>A task representing the asynchronous navigation operation</returns>
-        private async Task NavigateLargeContentOptimized(string html)
+        private void BeginTrackedNavigation()
         {
-            try
-            {
-                // The PreviewService already handles chunking in GenerateUniversalThemeHtml
-                // for large content, so we can navigate normally here.
-                // The optimization happens in the HTML structure itself with lazy loading.
-                
-                // Pre-warm the navigation with a minimal page first (reduces initial parsing)
-                string loadingHtml = GenerateLoadingPlaceholder();
-                webView!.NavigateToString(loadingHtml);
-
-                // Small delay to allow initial page load
-                await Task.Delay(100);
-
-                // Now navigate to the actual content
-                webView.NavigateToString(html);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Large content navigation failed: {ex.Message}");
-                // Fallback to standard navigation
-                webView!.NavigateToString(html);
-            }
+            pendingNavigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
-        
+
         /// <summary>
-        /// Generates a minimal HTML loading placeholder to pre-warm WebView2 navigation.
+        /// Waits for the most recently started navigation to complete (NavigationCompleted),
+        /// with a timeout safeguard. Returns immediately if no navigation is pending.
         /// </summary>
-        /// <returns>Minimal HTML content for initial page load</returns>
-        private string GenerateLoadingPlaceholder()
+        private async Task WaitForPendingNavigationAsync(int timeoutMs = 5000)
         {
-            string themeAttribute = isDarkMode ? "dark" : "light";
-            
-            return $@"<!DOCTYPE html>
-<html lang=""en"" data-theme=""{themeAttribute}"">
-<head>
-    <meta charset=""UTF-8"">
-    <meta name=""viewport"" content=""width=device-width, initial-scale=1.0"">
-    <title>Loading Preview...</title>
-    <style>
-        body {{ 
-            background-color: {(isDarkMode ? "#2d2d30" : "#ffffff")}; 
-            color: {(isDarkMode ? "#f1f1f1" : "#333333")}; 
-            font-family: 'Segoe UI', sans-serif;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            margin: 0;
-        }}
-        .loading {{ text-align: center; }}
-    </style>
-</head>
-<body data-theme=""{themeAttribute}"">
-    <div class=""loading"">
-        <div>Loading preview...</div>
-    </div>
-</body>
-</html>";
+            var tcs = pendingNavigation;
+            if (tcs == null) return;
+
+            await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
         }
         
         /// <summary>
@@ -3168,8 +3162,8 @@ namespace ModernTextViewer.src.Forms
                 // Use optimized navigation for fallback as well
                 await NavigateToHtmlWithOptimization(htmlContent);
 
-                // Wait a moment for the page to load
-                await Task.Delay(300);
+                // Wait for the page to actually finish loading
+                await WaitForPendingNavigationAsync();
                 autoSaveLabel.Text = "Preview mode active";
             }
         }

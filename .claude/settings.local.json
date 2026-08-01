@@ -43,7 +43,9 @@
       "Bash(wmic:*)",
       "Bash(sed:*)",
       "Bash(bash_2)",
-      "Bash(pkill:*)"
+      "Bash(pkill:*)",
+      "PowerShell(git fetch --all --prune)",
+      "PowerShell(dotnet build 2>&1)"
     ],
     "deny": []
   }

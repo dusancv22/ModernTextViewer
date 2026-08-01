@@ -182,21 +182,23 @@ namespace ModernTextViewer.src.Services
             try
             {
                 int totalCharsRead = 0;
+                int lastReportedChars = 0;
                 int charsRead;
-                
+
                 while ((charsRead = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    
+
                     stringBuilder.Append(buffer, 0, charsRead);
                     totalCharsRead += charsRead;
-                    
-                    // Report progress periodically
-                    if (progress != null && totalCharsRead % (BUFFER_SIZE * 4) == 0)
+
+                    // Report progress every ~256KB of chars read. (An exact modulo check
+                    // almost never fires because read sizes vary from call to call.)
+                    if (progress != null && totalCharsRead - lastReportedChars >= BUFFER_SIZE * 4)
                     {
+                        lastReportedChars = totalCharsRead;
                         // Estimate bytes read (rough approximation for UTF-8)
-                        int estimatedBytesRead = totalCharsRead;
-                        progress.Report((estimatedBytesRead, totalBytes));
+                        progress.Report((totalCharsRead, totalBytes));
                     }
                 }
                 
