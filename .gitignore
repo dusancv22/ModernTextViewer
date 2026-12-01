@@ -361,3 +361,19 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Release archives (attach these to GitHub Releases instead)
+*.zip
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+.mcp.json
+
+# Personal Claude Code settings
+.claude/settings.local.json
+
+# Python virtual environments
+.venv/
+venv/
