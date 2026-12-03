@@ -871,7 +871,9 @@ namespace ModernTextViewer.src.Forms
                 // Update document and UI
                 textBox.Text = content;
                 document.FilePath = filePath;
-                document.Content = content;
+                // Store the text as the editor holds it (the RichTextBox uses \n line endings), so
+                // later syncs from the editor don't count as edits. Saving writes \r\n again.
+                document.Content = textBox.Text;
                 document.Hyperlinks = hyperlinks;
                 document.ResetDirty();
                 
@@ -2346,6 +2348,7 @@ namespace ModernTextViewer.src.Forms
                     if (existingHyperlink != null)
                     {
                         existingHyperlink.Url = dialog.Url;
+                        document.IsDirty = true; // A changed link address is saved with the file
                         // Keep the existing display text
                     }
                     else
@@ -2571,9 +2574,9 @@ namespace ModernTextViewer.src.Forms
             string currentText = textBox.Text;
             int currentSelectionStart = textBox.SelectionStart;
 
-            document.IsDirty = true;
-
-            // Sync content with document model
+            // Sync content with document model. The Content setter marks the document dirty only
+            // when the text really changed: RichTextBox also raises TextChanged for formatting
+            // (link colors, bold, fonts), which isn't saved and mustn't trigger auto-save
             document.Content = currentText;
 
             // Update word count in real-time

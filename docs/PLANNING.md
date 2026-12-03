@@ -279,7 +279,7 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 
 ### Data Integrity
 - All file operations use async patterns to prevent UI blocking
-- Dirty state is used for auto-save. Opening a file that has line breaks marks it as changed, so auto-save rewrites the file after 5 minutes even if nothing was edited (known gap)
+- Dirty state is used for auto-save. Only real changes to the text or links set it. Opening or previewing a file, or changing formatting, doesn't
 - Error handling with user-friendly error messages
 - The app doesn't create missing folders when saving
 
@@ -381,7 +381,6 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 ## Technical Debt and Improvements
 
 ### Current Technical Debt
-- **Auto-Save Rewrites Unedited Files**: Opening a file that has line breaks marks it as changed, so auto-save saves it again (as UTF-8 with CRLF line endings) after 5 minutes
 - **No Automated Testing**: Lack of unit tests and integration tests
 - **Single File Limitation**: Cannot open multiple files simultaneously
 - **Hardcoded Values**: Some configuration values are hardcoded
