@@ -13,37 +13,38 @@ ModernTextViewer is a lightweight, modern Windows Forms text editor built with .
 
 ### Key Differentiators
 - Custom borderless window with modern styling
-- Built-in dark/light mode toggle with instant theme switching
+- Built-in dark/light mode toggle
 - Intelligent auto-save with dirty state tracking
 - Drag-and-drop file support
-- Keyboard-centric design with comprehensive shortcuts
-- Markdown file support with real-time preview and WebView2 integration
-- High-performance theme switching (95% improvement over traditional approaches)
+- Keyboard shortcuts for common editing actions
+- Markdown, HTML, Word and Mermaid previews in WebView2, switched on with a button
+- Theme switching in Markdown, Word and Mermaid previews without a page reload
 
 ## Technology Stack
 
 ### Frontend
 - **Framework**: .NET 8.0 Windows Forms
 - **Language**: C# 12.0
-- **UI**: Custom controls with modern styling
+- **UI**: Windows Forms controls with custom styling
 - **Window Management**: P/Invoke for custom window handling
 
 ### Backend
-- **File Operations**: Async file I/O with UTF-8 encoding
+- **File Operations**: Async file I/O with UTF-8 encoding (CP437 or Windows-1251 for .nfo files)
 - **Architecture**: Model-View-Service pattern
 - **State Management**: DocumentModel for content and dirty state tracking
-- **Markdown Processing**: Markdig v0.41.3 for high-performance HTML conversion
+- **Markdown Processing**: Markdig v0.41.3 for HTML conversion
+- **Legacy Word Files**: DocSharp.Binary.Doc v0.20.0 for reading .doc files
 - **Web Rendering**: Microsoft.Web.WebView2 v1.0.3351.48 for modern HTML display
 
 ### Tools & Development
 - **Build System**: .NET CLI / MSBuild
 - **Target Platform**: Windows (.NET 8.0-windows)
-- **Icon**: Custom application icon (ico.ico)
+- **Icon**: Custom application icon (icon.ico)
 
 ### Deployment
 - **Platform**: Windows desktop application
-- **Distribution**: Standalone executable
-- **Requirements**: .NET 8.0 Runtime
+- **Distribution**: Zip files on GitHub Releases (not every release has one)
+- **Requirements**: .NET 8.0 Desktop Runtime, plus the WebView2 Runtime for preview and PDF export
 
 ## User Personas
 
@@ -56,9 +57,9 @@ ModernTextViewer is a lightweight, modern Windows Forms text editor built with .
   - Reliable auto-save to prevent data loss
   - Keyboard shortcuts for efficiency
 - **Pain Points**: 
-  - Notepad lacks modern features and dark mode
+  - Basic text editors can lack features such as Markdown and diagram previews
   - Heavy editors are overkill for simple text editing
-  - Need consistent font sizing across editing sessions
+  - Need consistent font sizing across editing sessions (not supported yet)
 - **How ModernTextViewer Helps**: Provides modern UI, dark mode, auto-save, and keyboard shortcuts in a lightweight package
 
 ### Secondary User: Content Creator
@@ -90,70 +91,74 @@ ModernTextViewer is a lightweight, modern Windows Forms text editor built with .
 
 ### Completed Features
 
-#### Markdown Preview System
+#### Preview System
 - **WebView2 Integration**: Modern web browser control for HTML rendering with lazy initialization
-- **Real-time Preview**: Instant markdown-to-HTML conversion using Markdig library with advanced extensions
-- **Theme Synchronization**: Instant theme switching in preview mode (<500ms vs ~10 seconds with traditional approaches)
+- **Preview on Demand**: Markdig converts Markdown to HTML when you switch to preview. The preview doesn't update while you type
+- **Theme Synchronization**: Markdown, Word and Mermaid previews switch theme in place in about half a second or less, down from about 10 seconds with a page reload (approximate times from development notes, not a benchmark). HTML previews keep their own colors
   - **Technical Approach**: CSS custom properties + JavaScript injection instead of page reloads
   - **Performance Optimization**: Universal CSS with CSS variables for dynamic theme switching
   - **Fallback Mechanism**: Graceful degradation to page reload if JavaScript fails
-  - **Visual Feedback**: Smooth transitions and instant response with loading indicators
-- **Content Synchronization**: Seamless switching between raw text and preview modes
-- **File Format Support**: Preview available for .md and .markdown files with automatic detection
-- **Error Handling**: Comprehensive error recovery with user-friendly messages
-- **Memory Management**: Optimized WebView2 initialization with 10-second timeout protection
+  - **Visual Feedback**: CSS color transitions and status messages
+- **Content Synchronization**: Edits carry over to Markdown, Word and Mermaid previews. HTML previews show the last saved file
+- **File Format Support**: Preview available for .md, .markdown, .html, .htm, .doc, .docx and .mmd files. Mermaid diagrams need an internet connection
+- **Error Handling**: If switching to preview fails, the app shows a message and returns to the raw text
+- **Startup Timeout**: WebView2 initialization stops after 10 seconds
+- **PDF Export**: Opens the browser print dialog from the toolbar, or with Ctrl+P in the editor
 
 #### Core Text Editing
 - **Multi-line Text Editor**: Full-featured text box with scrollbars and word wrapping
 - **File Operations**: Open, Save, Save As with proper file dialogs
-- **Auto-Save**: Timer-based auto-save every 5 minutes when content is modified
-- **Undo Support**: Ctrl+Z undo functionality for text changes
+- **Auto-Save**: Timer-based auto-save every 5 minutes when content is modified, the document has a file path, and it isn't a Word file
+- **Undo and Redo**: Ctrl+Z to undo, Ctrl+Y or Ctrl+Shift+Z to redo
+- **Find and Replace**: Ctrl+F, with case-sensitive and whole-word options
 - **Drag-and-Drop**: Direct file dropping onto the editor for quick opening
 
 #### File Format Support
-- **Text Files (.txt)**: Standard plain text file support
+- **Text Files**: .txt, .log, .csv, .json, .xml, .ini, .config and .cs
+- **Web and Diagram Files**: .html, .htm and .mmd
+- **Word Files (.doc, .docx)**: Text only; Quick Save and auto-save never overwrite them
+- **NFO Files (.nfo)**: CP437 or Windows-1251 encoding, detected automatically
 - **Subtitle Files (.srt)**: Support for subtitle/caption files
-- **Markdown Files (.md)**: Basic markdown file editing support
-- **UTF-8 Encoding**: Consistent UTF-8 encoding without BOM for all file operations
-- **Line Ending Normalization**: Automatic conversion to system-appropriate line endings
+- **Markdown Files (.md, .markdown)**: Editing and preview
+- **UTF-8 Encoding**: Files are saved as UTF-8 without BOM, except .nfo files
+- **Line Ending Normalization**: Converted to the system default on load and to Windows line endings (CRLF) on save
 
 #### User Interface
-- **Custom Borderless Window**: Modern window design with custom title bar
-- **Dark/Light Mode Toggle**: Switchable color schemes with persistent state
-- **Custom Toolbar**: Modern toolbar with file operations and settings
-- **Window Controls**: Custom minimize and close buttons integrated into toolbar
+- **Custom Borderless Window**: Custom title strip on the left edge
+- **Dark/Light Mode Toggle**: Switchable color schemes. The choice isn't saved, so the app always starts in dark mode
+- **Bottom Toolbar**: File, font, link, preview, PDF, A4 resize and theme buttons, plus status and word count
+- **Window Controls**: Custom minimize, maximize and close buttons in the title strip
 - **Responsive Design**: Proper window resizing and control anchoring
 
 #### Font Management
-- **Adjustable Font Size**: Range from 4pt to 96pt with Ctrl+Plus/Minus shortcuts
-- **Consolas Font**: Monospace font for improved readability
-- **Live Font Size Display**: Real-time font size indicator in toolbar
-- **Keyboard Shortcuts**: Ctrl+Plus/Minus for quick font adjustments, Ctrl+K for hyperlink creation
+- **Adjustable Font Size**: Zoom from 4pt to 96pt with Ctrl+Mouse Wheel
+- **Default Font**: Consolas, 10pt
+- **Font Dialog**: Font family, size, bold, italic and underline. These choices aren't saved between sessions
+- **Keyboard Shortcuts**: Ctrl+B, Ctrl+I and Ctrl+U style the selected text on screen only, because files are saved as plain text
 
 #### Window Management
-- **Custom Window Dragging**: Click-and-drag on toolbar to move window
+- **Custom Window Dragging**: Drag the title strip on the left to move the window
 - **P/Invoke Integration**: Native Windows API calls for smooth window operations
 - **Minimize Functionality**: Custom minimize button with proper state management
-- **Close Confirmation**: Unsaved changes prompt before closing
 
 #### Data Management
 - **Document Model**: Centralized document state management
-- **Dirty State Tracking**: Automatic detection of unsaved changes
+- **Dirty State Tracking**: Tracks changes for auto-save. It isn't used to warn about unsaved changes
 - **File Path Management**: Proper file path handling and display
 - **Content Synchronization**: Real-time synchronization between UI and model
 
 #### Text Enhancement Features
 - **Hyperlink Support**: Rich text hyperlink functionality with visual styling and interaction
   - Add hyperlinks via right-click context menu "Add Hyperlink...", toolbar button (🔗), or Ctrl+K shortcut
-  - Visual styling with blue text and underline in light mode, light blue (#4DB8FF) in dark mode
-  - Click to open hyperlinks in default browser
+  - Visual styling with blue text and underline in light mode, light blue (#4DA6FF) in dark mode
+  - Click to open web links in the default browser
   - Edit existing hyperlinks and remove hyperlinks via dialog
 - **Clipboard Integration**: Advanced clipboard support with format preservation
   - Plain text, RTF, and HTML format support
-  - Hyperlinks preserved when pasting into Gmail, Word, and other applications
+  - The right-click Copy command includes links as RTF and HTML, for apps that accept those formats
 - **File Persistence**: Hyperlink metadata storage in text files
-  - Hyperlinks saved as invisible metadata in text files
-  - Metadata invisible when opening in other text editors
+  - Hyperlinks saved as JSON in a comment at the end of the file (except in .nfo files)
+  - The comment is hidden in ModernTextViewer but visible in other text editors
   - Hyperlinks automatically loaded when reopening files
 - **Position Tracking**: Dynamic hyperlink position management during text editing
 - **Custom Styled Dialog**: Hyperlink dialog matching application theme (dark/light mode)
@@ -164,7 +169,6 @@ ModernTextViewer is a lightweight, modern Windows Forms text editor built with .
 ### Planned Features
 
 #### Enhanced Text Editing
-- **Find and Replace**: Search functionality with case-sensitive options
 - **Line Numbers**: Optional line number display in gutter
 - **Word Wrap Toggle**: User-configurable word wrapping
 - **Tab Size Configuration**: Adjustable tab width for different file types
@@ -184,15 +188,13 @@ ModernTextViewer is a lightweight, modern Windows Forms text editor built with .
 #### User Experience
 - **Settings Panel**: Centralized configuration interface
 - **Custom Themes**: Additional color schemes beyond dark/light
-- **Font Family Selection**: Choice of different monospace fonts
 - **Window State Persistence**: Remember window size and position
-- **Status Bar**: Display file information, cursor position, and statistics
+- **More Status Information**: Cursor position and more statistics (status messages and word count already exist)
 
 #### Performance Optimization
-- **Large File Handling**: Optimized loading for files > 1MB
+- **Large File Handling**: Further improvements (files of 1 MB or more are already read in chunks)
 - **Memory Management**: Improved memory usage for large documents
-- **Async Operations**: Non-blocking file operations with progress indicators
-- **Lazy Loading**: On-demand loading for better startup performance
+- **More Lazy Loading**: Load more parts on demand (WebView2 and the right-click menu already do this)
 
 ## Architecture
 
@@ -205,7 +207,7 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 │     Layer       │    │     Logic        │    │   Services      │
 ├─────────────────┤    ├──────────────────┤    ├─────────────────┤
 │ MainForm        │◄──►│ DocumentModel    │◄──►│ FileService     │
-│ CustomToolbar   │    │                  │    │                 │
+│ Dialogs         │    │                  │    │                 │
 │ UI Controls     │    │ State Management │    │ File I/O        │
 └─────────────────┘    └──────────────────┘    └─────────────────┘
 ```
@@ -217,13 +219,16 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 
 #### View Layer (Forms & Controls)
 - **MainForm.cs**: Primary application window handling all UI interactions, events, and user input coordination
-- **CustomToolbar.cs**: Modern toolbar implementation with custom styling and event handling
+- **CustomToolbar.cs**: Empty placeholder class. MainForm creates the toolbar
 
 #### Model Layer
 - **DocumentModel.cs**: Central document state management including content, file path, and dirty state tracking
 
 #### Service Layer
 - **FileService.cs**: Asynchronous file operations with proper encoding, error handling, and line ending normalization
+- **PreviewService.cs**: Creates the HTML for Markdown, Word and Mermaid previews
+- **DocxPreviewService.cs and DocPreviewService.cs**: Extract text from Word files
+- **HyperlinkService.cs**: Link metadata in saved files and link clipboard formats
 
 ### Data Flow
 1. **User Input** → MainForm captures events
@@ -240,43 +245,43 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 ## UI/UX Patterns
 
 ### Visual Design
-- **Modern Flat Design**: Clean, minimalist interface with subtle shadows
+- **Flat Design**: Minimal interface; the hyperlink dialog has a drop shadow
 - **Color Consistency**: Coordinated color schemes across all UI elements
 - **Custom Window Chrome**: Borderless window with integrated controls
 - **Responsive Layout**: Proper scaling and anchoring for different window sizes
 
 ### Interaction Patterns
-- **Keyboard-First Design**: All major functions accessible via keyboard shortcuts
+- **Keyboard Shortcuts**: Available for common editing actions, but not for Open, Save As, preview, theme, the font dialog or A4 resize
 - **Drag-and-Drop Support**: Intuitive file opening through drag-and-drop
 - **Hover Feedback**: Visual feedback for interactive elements
 - **Context-Aware Actions**: Smart defaults based on current state
 
 ### Accessibility
-- **High Contrast Support**: Compatible with system high contrast modes
-- **Keyboard Navigation**: Full keyboard accessibility
-- **Clear Visual Hierarchy**: Logical tab order and focus management
+- **High Contrast**: No specific support; most colors are set in the code
+- **Keyboard Navigation**: Not every toolbar action has a keyboard shortcut
+- **Tab Order**: No custom tab order is set
 
 ## Business Rules
 
 ### File Handling
 - Only one file can be open at a time (current limitation)
-- Supported formats: .txt, .srt, .md, and all files (*.*)
-- UTF-8 encoding without BOM for all save operations
-- Line endings normalized to system default on load
-- Auto-save only triggers when content is modified and a file path exists
+- Supported formats: .txt, .log, .csv, .json, .xml, .ini, .config, .cs, .srt, .nfo, .md, .markdown, .html, .htm, .mmd, and text from .doc and .docx. The Open dialog can also show all files (*.*), but the app doesn't detect binary files, and editing and saving one will corrupt it
+- UTF-8 encoding without BOM when saving, except .nfo files (CP437 or Windows-1251)
+- Line endings normalized to system default on load and to CRLF on save
+- Auto-save only saves when content is modified, a file path exists, and the file isn't a Word file
 
 ### User Experience
-- Font size constrained to 4-96pt range for readability
-- Dark mode is the default theme for new installations
-- Unsaved changes must be confirmed before closing
+- Zoom is limited to a font size of 4-96pt
+- The app always starts in dark mode
+- There is no warning about unsaved changes when closing the app or opening another file, so those changes can be lost (known gap)
 - Auto-save interval is fixed at 5 minutes
-- Window dragging only works from toolbar area
+- Window dragging only works from the title strip on the left
 
 ### Data Integrity
 - All file operations use async patterns to prevent UI blocking
-- Dirty state tracking ensures accurate unsaved change detection
+- Dirty state is used for auto-save. Switching a document that contains text to preview also marks it as changed
 - Error handling with user-friendly error messages
-- Automatic directory creation for save operations
+- The app doesn't create missing folders when saving
 
 ## Integration Points
 
@@ -302,45 +307,45 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 ### Current Optimizations
 - **Async File I/O**: Non-blocking file operations
 - **Timer-Based Auto-Save**: Efficient periodic saving
-- **UTF-8 Encoding**: Optimal encoding for text files
+- **UTF-8 Encoding**: Used to save files, except .nfo files
 - **Event-Driven Architecture**: Minimal polling, maximum responsiveness
 - **Optimized Rendering**: Flicker-free hyperlink rendering with efficient redraw management
 - **Position Tracking**: Efficient hyperlink position updates during text modifications
-- **High-Performance Theme Switching**: 95% performance improvement (from ~10s to <500ms)
-  - **CSS Custom Properties**: Dynamic theme variables for instant color changes
+- **In-Place Preview Theme Switching**: About half a second or less, down from about 10 seconds (approximate times from development notes, not a benchmark)
+  - **CSS Custom Properties**: Theme variables for changing colors in place
   - **JavaScript Injection**: ExecuteScriptAsync() for direct DOM manipulation
   - **Cached CSS**: Pre-generated universal CSS with smooth transitions
-  - **Smart Fallbacks**: Graceful degradation maintains reliability
+  - **Fallback**: Reloads the page if the script fails or takes more than 2 seconds
 - **WebView2 Optimization**: Lazy initialization and resource-efficient HTML generation
 
 ### Identified Performance Areas
 - **Large File Handling**: Files > 10MB may cause UI responsiveness issues
 - **Memory Usage**: Entire file content loaded into memory
-- **Startup Time**: Could be optimized with lazy loading
+- **Startup Time**: More parts could load on demand (WebView2 and the right-click menu already do)
 - **Font Rendering**: Room for improvement with custom text rendering
-- **WebView2 First Load**: Initial preview activation takes 2-3 seconds (one-time cost)
-- **Memory Usage in Preview**: WebView2 process adds 30-50MB (acceptable trade-off for modern rendering)
+- **WebView2 First Load**: Initial preview activation takes about 2-3 seconds each time the app is opened (older estimate, not re-measured)
+- **Memory Usage in Preview**: WebView2 adds about 30-50MB (older estimate, not re-measured)
 
 ### Future Optimizations
 - **Virtual Text Rendering**: For very large files
-- **Incremental Loading**: Load files in chunks
+- **Incremental Display**: Show large files while they load (files of 1 MB or more are already read in chunks)
 - **Memory Pooling**: Reuse memory allocations
 - **Background Processing**: Move heavy operations to background threads
 
 ## Security Measures
 
 ### Current Security Features
-- **File Path Validation**: Prevents invalid file path access
-- **Exception Handling**: Graceful error handling prevents crashes
-- **UTF-8 Encoding**: Consistent, secure text encoding
-- **Input Sanitization**: Proper handling of user input
+- **File Check**: Confirms that a file exists before opening it
+- **Exception Handling**: Errors when opening, saving, previewing or exporting a file are caught and shown to the user
+- **Preview Settings**: The preview's right-click menu, developer tools, general autofill and password saving are turned off
 
 ### Security Considerations
 - **File Access**: No restrictions on file system access (by design for text editor)
 - **Memory Safety**: Relies on .NET garbage collection
-- **Code Execution**: No script execution or macro support (secure by design)
-- **URL Validation**: Hyperlinks are opened through system default browser with standard security measures
-- **Metadata Security**: Hyperlink metadata stored as plain text without executable content
+- **Script Execution**: The app has no macros, but HTML and Markdown previews can run scripts inside a file. Don't preview files you don't trust
+- **No Content Sanitization**: Markdown previews allow raw HTML, and Mermaid uses its `loose` security level
+- **Link Safety**: The link dialog requires an address but doesn't check whether it's safe. Addresses containing `://` are passed to Windows unchanged, which may open something other than a browser. Don't click links in files you don't trust
+- **Link Metadata**: Stored as plain-text JSON. Link addresses aren't checked when a file is opened
 
 ### Future Security Enhancements
 - **File Size Limits**: Configurable maximum file size
@@ -357,25 +362,26 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 
 ### Architecture Principles
 - **Separation of Concerns**: Clear separation between UI, business logic, and services
-- **Single Responsibility**: Each class has a focused, single purpose
-- **Dependency Injection**: Minimal dependencies, easy to test
+- **Single Responsibility**: Aim for one purpose per class (MainForm currently handles many)
+- **Dependency Injection**: Not currently used; the app calls static service methods
 - **SOLID Principles**: Follow SOLID design principles where applicable
 
 ### Testing Strategy
 - **Manual Testing**: Current testing approach through user scenarios
 - **Unit Testing**: Future implementation of automated unit tests
-- **Integration Testing**: Test file operations and UI interactions
-- **Performance Testing**: Test with large files and extended usage
+- **Integration Testing**: Future tests for file operations and UI interactions
+- **Performance Testing**: Future tests with large files and extended usage
 
 ### Code Quality
 - **Nullable Reference Types**: Enabled for better null safety
 - **Implicit Usings**: Enabled for cleaner code
 - **Code Analysis**: Built-in .NET analyzers
-- **Documentation**: Comprehensive inline documentation
+- **Documentation**: XML comments on some classes and methods
 
 ## Technical Debt and Improvements
 
 ### Current Technical Debt
+- **No Unsaved Changes Warning**: Closing the app or opening another file can lose unsaved changes
 - **No Automated Testing**: Lack of unit tests and integration tests
 - **Single File Limitation**: Cannot open multiple files simultaneously
 - **Hardcoded Values**: Some configuration values are hardcoded
@@ -405,14 +411,13 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 
 ### Short-Term Goals (Next 3 months)
 1. **Enhanced Text Features**
-   - Implement find and replace functionality
    - Add line numbers option
    - Implement word wrap toggle
 
 2. **User Experience Improvements**
    - Add recent files menu
    - Implement settings persistence
-   - Create status bar with file information
+   - Show more status information, such as cursor position
 
 3. **Technical Improvements**
    - Add comprehensive unit tests
@@ -454,7 +459,6 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 ## Priority Matrix
 
 ### High Priority
-- Find and replace functionality
 - Unit testing implementation
 - Recent files menu
 - Settings persistence
@@ -463,7 +467,7 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 ### Medium Priority
 - Multi-tab support
 - Line numbers display
-- Status bar implementation
+- More status information
 - Basic syntax highlighting
 - Performance profiling
 
@@ -476,10 +480,11 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 
 ---
 
-*Last Updated: 2025-08-08*
-*Document Version: 1.2*
+*Last Updated: 2026-12-02*
+*Document Version: 1.3*
 
 **Recent Major Updates:**
-- Added comprehensive markdown preview functionality with WebView2 integration
-- Implemented high-performance theme switching (95% improvement) using CSS custom properties and JavaScript injection
-- Enhanced architecture documentation to include PreviewService and advanced WebView2 integration patterns
+- Corrected descriptions of current features, limits and security to match the code (the roadmap timeframes are from 2025)
+- Added Markdown preview with WebView2
+- Added in-place preview theme switching using CSS custom properties and JavaScript injection
+- Added PreviewService and WebView2 to the architecture documentation

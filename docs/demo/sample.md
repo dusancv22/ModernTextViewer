@@ -23,4 +23,4 @@ flowchart LR
 - [ ] Review the draft price list
 - [ ] Place three test orders
 
-> Replace "draft" with "final" once the plan is approved.
+> Try it: use Find and Replace (Ctrl+F) to mark this plan as final.

@@ -4,11 +4,7 @@ A clean text editor for Windows, for anyone who reads and edits text files, with
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-<!-- TODO screenshot: docs/images/hero.png
-Dark mode, docs/demo/sample.md open in preview mode, with the whole Mermaid diagram visible. About 1600 px wide, under 500 KB.
-When the file is ready, replace this comment with:
 <img src="docs/images/hero.png" alt="ModernTextViewer in dark mode, showing a Markdown file as a formatted page with a Mermaid flowchart" width="100%">
--->
 
 ## What it does
 
@@ -60,41 +56,22 @@ Use these in the text editor, not in the preview.
 
 ## Screenshots
 
-<!-- TODO screenshot: docs/images/themes.png
-docs/demo/sample.md in preview mode, in light mode (left) and dark mode (right), with the same window size and scroll position. About 1600 px wide in total, under 500 KB.
-When the file is ready, replace this comment with:
 <img src="docs/images/themes.png" alt="The same Markdown document in light mode and dark mode, side by side" width="100%">
 
 *The same document in light and dark mode.*
--->
 
-<!-- TODO screenshot: docs/images/demo.gif
-10 to 15 seconds, 800 to 1000 px wide, 10 to 15 fps, under 8 MB. Open docs/demo/sample.md, show the preview, switch theme, go back to the text, then use find and replace to change "draft" to "final".
-When the file is ready, replace this comment with:
-<img src="docs/images/demo.gif" alt="Switching theme, moving between text and preview, and using find and replace" width="100%">
+<img src="docs/images/demo.gif" alt="Showing the preview of a Markdown file, switching to light mode, going back to the text, replacing 'draft' with 'final' with Find and Replace, then closing the app, which asks whether to save the changes" width="100%">
 
-*Switching theme, moving between text and preview, and using find and replace.*
--->
-
-Screenshots are coming soon.
+*Preview, theme switch, find and replace, and the prompt to save changes when closing.*
 
 ## How it works
 
 The main window (`MainForm`) runs the editor, and `DocumentModel` keeps track of the open file. `FileService` reads and saves files. `PreviewService` turns Markdown and Mermaid files into a web page, which Microsoft's WebView2 browser component shows inside the app. HTML files open directly in WebView2.
 
-```mermaid
-flowchart LR
-    Text[Text files] <--> FileService
-    Word[Word files] --> Extract[Word text extraction]
-    Extract --> FileService
-    FileService <--> MainForm[MainForm: editor window]
-    MainForm <--> DocumentModel[DocumentModel: open file]
-    MainForm --> PreviewService[PreviewService: creates the page]
-    PreviewService --> WebView2[WebView2: preview]
-    Html[Saved HTML file] --> WebView2
-    CDN[Mermaid.js from jsDelivr] --> WebView2
-    WebView2 --> Print[Print window or PDF]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.png">
+  <img src="docs/images/architecture-light.png" alt="FileService opens and saves text files and reads the text of Word files for MainForm, the editor window, which keeps the open file in DocumentModel. PreviewService builds the preview page for WebView2, which also opens saved HTML files directly, loads Mermaid.js from jsDelivr and sends the preview to the print window or a PDF." width="100%">
+</picture>
 
 **Theme switching:** the preview used to reload the whole page to change theme, which took about 10 seconds. It now changes the colors in place, which takes about half a second or less. If that fails, the app reloads the page. These are approximate times from the project's development notes, where the slow times are for large documents. They are not from a formal benchmark.
 
@@ -155,7 +132,9 @@ ModernTextViewer/
 │   ├── Models/      Open document and links
 │   └── Services/    Files, previews, Word text and links
 └── docs/
-    └── demo/        Sample document
+    ├── demo/        Sample document
+    ├── diagrams/    Source of the architecture diagram
+    └── images/      Screenshots and diagram images
 ```
 
 ## Status and roadmap
@@ -168,6 +147,7 @@ Current limits:
 - Theme, font and zoom settings are not remembered after you close the app.
 - Text files other than `.nfo` are saved as UTF-8. The app does not detect binary files, so do not edit and save them.
 - Links you add are stored in a comment at the end of the saved file. Avoid adding them to formats such as JSON or CSV, where the extra text can cause problems.
+- Previews run scripts inside HTML and Markdown files, so only open files you trust.
 
 Planned:
 
