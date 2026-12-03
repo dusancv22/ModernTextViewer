@@ -42,7 +42,7 @@ The application follows a Model-View-Service pattern with these key components:
 
 ### Core Structure
 - **Entry Point**: `Program.cs` - Initializes Windows Forms and launches MainForm
-- **Main UI**: `src/Forms/MainForm.cs` (~3200 lines) - Central form handling all UI interactions, window management, keyboard shortcuts, and WebView2 integration
+- **Main UI**: `src/Forms/MainForm.cs` (~3400 lines) - Central form handling all UI interactions, window management, keyboard shortcuts, and WebView2 integration
 - **Data Model**: `src/Models/DocumentModel.cs` - Document state management including content, dirty tracking, preview mode state, and file metadata
 - **Services**:
   - `FileService.cs` - Async file I/O with UTF-8 encoding (no BOM), NFO encoding detection (CP437/Windows-1251), and line ending normalization

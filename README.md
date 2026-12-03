@@ -33,7 +33,7 @@ These are the features in the current source code:
 - **View HTML files as web pages**, including local images, styles and scripts. The preview shows the last saved version of the file.
 - **Save a PDF** of a Markdown, HTML, Word or Mermaid preview. Press Ctrl+P in the editor or use the PDF button, then choose "Save as PDF" in the print window.
 - **Find and replace text**, one match at a time or all at once, with case-sensitive and whole-word options.
-- **Save changes automatically** every 5 minutes, once the file has a name. Word files are left out, so auto-save never overwrites them.
+- **Save changes automatically** every 5 minutes, once the file has a name. Word files are left out, so auto-save never overwrites them. If you close the app or open another file while there are unsaved changes, it asks whether to save them first.
 - **Style text while you work** with bold, italic, underline, fonts and zoom. This styling is only on screen, because files are saved as plain text. You can also add clickable links, which are kept when you save (except in `.nfo` files).
 - **Open common text formats** from the Open button or by dragging in a file: `.txt`, `.log`, `.csv`, `.json`, `.xml`, `.ini`, `.config`, `.cs`, `.srt`, `.nfo`, `.md`, `.markdown`, `.html`, `.htm` and `.mmd`. For Word files (`.doc` and `.docx`), the app reads the text but not the layout or images.
 

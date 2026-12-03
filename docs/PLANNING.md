@@ -143,7 +143,7 @@ ModernTextViewer is a lightweight, modern Windows Forms text editor built with .
 
 #### Data Management
 - **Document Model**: Centralized document state management
-- **Dirty State Tracking**: Tracks changes for auto-save. It isn't used to warn about unsaved changes
+- **Dirty State Tracking**: Tracks changes for auto-save. The unsaved-changes warning doesn't rely on it: it compares the text and links with the last opened or saved version
 - **File Path Management**: Proper file path handling and display
 - **Content Synchronization**: Real-time synchronization between UI and model
 
@@ -273,13 +273,13 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 ### User Experience
 - Zoom is limited to a font size of 4-96pt
 - The app always starts in dark mode
-- There is no warning about unsaved changes when closing the app or opening another file, so those changes can be lost (known gap)
+- Closing the app, or opening or dropping in another file, asks whether to save unsaved changes (Save, Don't Save or Cancel)
 - Auto-save interval is fixed at 5 minutes
 - Window dragging only works from the title strip on the left
 
 ### Data Integrity
 - All file operations use async patterns to prevent UI blocking
-- Dirty state is used for auto-save. Switching a document that contains text to preview also marks it as changed
+- Dirty state is used for auto-save. Opening a file that has line breaks marks it as changed, so auto-save rewrites the file after 5 minutes even if nothing was edited (known gap)
 - Error handling with user-friendly error messages
 - The app doesn't create missing folders when saving
 
@@ -381,7 +381,7 @@ ModernTextViewer follows a **Model-View-Service** pattern that separates concern
 ## Technical Debt and Improvements
 
 ### Current Technical Debt
-- **No Unsaved Changes Warning**: Closing the app or opening another file can lose unsaved changes
+- **Auto-Save Rewrites Unedited Files**: Opening a file that has line breaks marks it as changed, so auto-save saves it again (as UTF-8 with CRLF line endings) after 5 minutes
 - **No Automated Testing**: Lack of unit tests and integration tests
 - **Single File Limitation**: Cannot open multiple files simultaneously
 - **Hardcoded Values**: Some configuration values are hardcoded

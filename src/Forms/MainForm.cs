@@ -63,6 +63,15 @@ namespace ModernTextViewer.src.Forms
         private Label wordCountLabel = null!;
         private FindReplaceDialog? findReplaceDialog;
         private readonly string? startupFilePath;
+
+        // Unsaved-changes check: the editor text and links as they were when last opened or saved.
+        // The check compares content instead of trusting document.IsDirty, so previewing, theme
+        // changes, formatting or undoing back to the saved text never trigger the prompt.
+        private readonly record struct ChangeSnapshot(string Text, string Hyperlinks);
+        private enum UnsavedChangesChoice { Save, DontSave, Cancel }
+        private ChangeSnapshot savedSnapshot = new ChangeSnapshot(string.Empty, string.Empty);
+        private bool isResolvingUnsavedChanges = false;
+        private bool closeConfirmed = false;
         
         // Undo/Redo state tracking
         private class UndoState
@@ -748,6 +757,9 @@ namespace ModernTextViewer.src.Forms
                 
                 if (openDialog.ShowDialog() == DialogResult.OK)
                 {
+                    if (!await ConfirmDiscardChangesAsync())
+                        return;
+
                     await LoadFileWithProgressAsync(openDialog.FileName);
                 }
             }
@@ -763,16 +775,10 @@ namespace ModernTextViewer.src.Forms
         {
             try
             {
-                var saveDialog = new SaveFileDialog()
+                string? path = PromptForSaveAsPath();
+                if (path != null)
                 {
-                    // Intentionally do not include .doc/.docx here to avoid corrupting Word documents.
-                    Filter = "Text files (*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs)|*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs|Markdown files (*.md;*.markdown)|*.md;*.markdown|HTML files (*.html;*.htm)|*.html;*.htm|Subtitle files (*.srt)|*.srt|NFO files (*.nfo)|*.nfo|All files (*.*)|*.*",
-                    FilterIndex = 1
-                };
-                
-                if (saveDialog.ShowDialog() == DialogResult.OK)
-                {
-                    await SaveFileWithProgressAsync(saveDialog.FileName);
+                    await SaveFileWithProgressAsync(path);
                 }
             }
             catch (Exception ex)
@@ -780,6 +786,22 @@ namespace ModernTextViewer.src.Forms
                 MessageBox.Show($"Error saving file: {ex.Message}", "Error", 
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        /// <summary>
+        /// Shows the Save As dialog.
+        /// </summary>
+        /// <returns>The chosen file path, or <c>null</c> if the dialog was cancelled.</returns>
+        private string? PromptForSaveAsPath()
+        {
+            using var saveDialog = new SaveFileDialog()
+            {
+                // Intentionally do not include .doc/.docx here to avoid corrupting Word documents.
+                Filter = "Text files (*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs)|*.txt;*.log;*.csv;*.json;*.xml;*.ini;*.config;*.cs|Markdown files (*.md;*.markdown)|*.md;*.markdown|HTML files (*.html;*.htm)|*.html;*.htm|Subtitle files (*.srt)|*.srt|NFO files (*.nfo)|*.nfo|All files (*.*)|*.*",
+                FilterIndex = 1
+            };
+
+            return saveDialog.ShowDialog() == DialogResult.OK ? saveDialog.FileName : null;
         }
 
         private async void QuickSaveButton_Click(object? sender, EventArgs e)
@@ -870,6 +892,9 @@ namespace ModernTextViewer.src.Forms
                 autoSaveTimer.Stop();
                 autoSaveTimer.Start();
                 
+                // The opened file is the new baseline for the unsaved-changes check
+                savedSnapshot = TakeChangeSnapshot();
+
                 // Final success message
                 autoSaveLabel.Text = $"Opened: {fileName} ({FormatFileSize(fileInfo.Length)})";
             }
@@ -889,7 +914,8 @@ namespace ModernTextViewer.src.Forms
         /// <summary>
         /// Saves a file with comprehensive progress indicators and user feedback
         /// </summary>
-        private async Task SaveFileWithProgressAsync(string filePath)
+        /// <returns><c>true</c> if the file was saved; <c>false</c> if the save failed (the error is shown to the user).</returns>
+        private async Task<bool> SaveFileWithProgressAsync(string filePath)
         {
             // Disable UI during operation
             SetUIEnabled(false);
@@ -903,6 +929,7 @@ namespace ModernTextViewer.src.Forms
                 
                 // Ensure document content is current before saving
                 SyncContentForSave();
+                var snapshotBeingSaved = TakeChangeSnapshot();
                 
                 // Create progress reporter for save operations
                 var progress = new Progress<int>(percentage =>
@@ -924,6 +951,7 @@ namespace ModernTextViewer.src.Forms
                 // Update document state
                 document.FilePath = filePath;
                 document.ResetDirty();
+                savedSnapshot = snapshotBeingSaved;
                 
                 // Start autosave immediately for existing files
                 autoSaveTimer.Stop();
@@ -932,18 +960,199 @@ namespace ModernTextViewer.src.Forms
                 // Final success message
                 var fileSize = new FileInfo(filePath).Length;
                 autoSaveLabel.Text = $"Saved: {fileName} ({FormatFileSize(fileSize)}) at {DateTime.Now:HH:mm:ss}";
+                return true;
             }
             catch (Exception ex)
             {
                 autoSaveLabel.Text = "Save failed";
                 MessageBox.Show($"Error saving file: {ex.Message}", "Error", 
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
             }
             finally
             {
                 // Always restore UI state
                 SetUIEnabled(true);
                 this.Cursor = Cursors.Default;
+            }
+        }
+        
+        /// <summary>
+        /// Captures what a save writes: the editor text and the links. Formatting (bold, fonts,
+        /// zoom) isn't saved to the file, so it isn't part of the snapshot.
+        /// </summary>
+        private ChangeSnapshot TakeChangeSnapshot() =>
+            new ChangeSnapshot(textBox.Text, GetHyperlinksSignature());
+
+        private string GetHyperlinksSignature() =>
+            string.Join("\n", document.Hyperlinks
+                .OrderBy(h => h.StartIndex)
+                .ThenBy(h => h.Length)
+                .Select(h => $"{h.StartIndex}\t{h.Length}\t{h.Url}\t{h.DisplayText}"));
+
+        /// <summary>
+        /// Returns <c>true</c> when the text or links differ from the last open or save.
+        /// A link-only change counts, because links are saved with the file.
+        /// </summary>
+        private bool HasUnsavedChanges()
+        {
+            var current = TakeChangeSnapshot();
+            return !string.Equals(current.Text, savedSnapshot.Text, StringComparison.Ordinal)
+                || !string.Equals(current.Hyperlinks, savedSnapshot.Hyperlinks, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Asks whether to save the unsaved changes: Save, Don't Save or Cancel.
+        /// </summary>
+        private UnsavedChangesChoice AskToSaveChanges()
+        {
+            // Make sure the question is visible, e.g. when closing from the taskbar
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+
+            string name = string.IsNullOrEmpty(document.FilePath) ? "Untitled" : Path.GetFileName(document.FilePath);
+            var saveChoice = new TaskDialogButton("&Save");
+            var dontSaveChoice = new TaskDialogButton("Do&n't Save");
+
+            var page = new TaskDialogPage
+            {
+                Caption = "ModernTextViewer",
+                Heading = $"Do you want to save changes to {name}?",
+                Icon = TaskDialogIcon.Warning,
+                Buttons = { saveChoice, dontSaveChoice, TaskDialogButton.Cancel },
+                DefaultButton = saveChoice,
+                AllowCancel = true
+            };
+
+            if (IsWordDocumentFile())
+            {
+                page.Text = "Word files are never overwritten, so Save asks for a new file name.";
+            }
+
+            TaskDialogButton result = TaskDialog.ShowDialog(this, page);
+            if (result == saveChoice) return UnsavedChangesChoice.Save;
+            if (result == dontSaveChoice) return UnsavedChangesChoice.DontSave;
+            return UnsavedChangesChoice.Cancel;
+        }
+
+        /// <summary>
+        /// Saves for the unsaved-changes prompt: to the current file, or through Save As for an
+        /// untitled document or a Word document (quick save never overwrites Word files).
+        /// </summary>
+        /// <returns><c>true</c> only if the document was saved.</returns>
+        private async Task<bool> SaveCurrentDocumentAsync()
+        {
+            string? path = !string.IsNullOrEmpty(document.FilePath) && !IsWordDocumentFile()
+                ? document.FilePath
+                : PromptForSaveAsPath();
+
+            if (path == null)
+                return false; // Save As was cancelled
+
+            return await SaveFileWithProgressAsync(path);
+        }
+
+        /// <summary>
+        /// Call before another file replaces the current document. If there are unsaved changes,
+        /// asks whether to save them.
+        /// </summary>
+        /// <returns><c>true</c> to go ahead (nothing to save, saved, or Don't Save);
+        /// <c>false</c> to stop (Cancel, Save As cancelled, or the save failed).</returns>
+        private async Task<bool> ConfirmDiscardChangesAsync()
+        {
+            if (isResolvingUnsavedChanges)
+                return false; // A prompt or a save for unsaved changes is already running
+
+            if (!HasUnsavedChanges())
+                return true;
+
+            isResolvingUnsavedChanges = true;
+
+            // Auto-save must not write the changes while the user decides, or Don't Save is ignored
+            bool autoSaveWasRunning = autoSaveTimer.Enabled;
+            autoSaveTimer.Stop();
+            try
+            {
+                return AskToSaveChanges() switch
+                {
+                    UnsavedChangesChoice.DontSave => true,
+                    UnsavedChangesChoice.Save => await SaveCurrentDocumentAsync(),
+                    _ => false
+                };
+            }
+            finally
+            {
+                isResolvingUnsavedChanges = false;
+                if (autoSaveWasRunning)
+                {
+                    autoSaveTimer.Start();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Asks to save unsaved changes before the window closes. FormClosing can't wait for an
+        /// async save, so choosing Save cancels this close, saves, and closes again if the save worked.
+        /// </summary>
+        protected override async void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+
+            if (e.Cancel || closeConfirmed)
+                return;
+
+            // A prompt or save from an earlier close attempt is still running
+            if (isResolvingUnsavedChanges)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            if (!HasUnsavedChanges())
+                return;
+
+            isResolvingUnsavedChanges = true;
+
+            // Auto-save must not write the changes while the user decides, or Don't Save is ignored
+            bool autoSaveWasRunning = autoSaveTimer.Enabled;
+            autoSaveTimer.Stop();
+            bool windowClosing = false;
+            try
+            {
+                var choice = AskToSaveChanges();
+                if (choice == UnsavedChangesChoice.DontSave)
+                {
+                    windowClosing = true;
+                    return; // Let the window close
+                }
+
+                e.Cancel = true;
+                if (choice == UnsavedChangesChoice.Cancel)
+                    return;
+
+                if (await SaveCurrentDocumentAsync())
+                {
+                    windowClosing = true;
+                    autoSaveTimer.Stop(); // The save restarts it
+                    closeConfirmed = true;
+                    Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                // This method is async void, so an exception here would end the app
+                MessageBox.Show($"Error saving file: {ex.Message}", "Error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                isResolvingUnsavedChanges = false;
+                if (!windowClosing && autoSaveWasRunning)
+                {
+                    autoSaveTimer.Start();
+                }
             }
         }
         
@@ -1172,21 +1381,33 @@ namespace ModernTextViewer.src.Forms
             e.Effect = DragDropEffects.None;
         }
 
-        private async void TextBox_DragDrop(object? sender, DragEventArgs e)
+        private void TextBox_DragDrop(object? sender, DragEventArgs e)
         {
             string[]? files = e.Data?.GetData(DataFormats.FileDrop) as string[];
             if (files?.Length == 1)
             {
-                try
-                {
-                    await LoadFileWithProgressAsync(files[0]);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"Error loading file: {ex.Message}", "Error",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    ResetUIState();
-                }
+                string droppedFile = files[0];
+
+                // Let the drop finish first, so Explorer isn't left waiting while the
+                // unsaved-changes question is open
+                BeginInvoke(new Action(async () => await OpenDroppedFileAsync(droppedFile)));
+            }
+        }
+
+        private async Task OpenDroppedFileAsync(string filePath)
+        {
+            try
+            {
+                if (!await ConfirmDiscardChangesAsync())
+                    return;
+
+                await LoadFileWithProgressAsync(filePath);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error loading file: {ex.Message}", "Error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ResetUIState();
             }
         }
 
@@ -1238,6 +1459,7 @@ namespace ModernTextViewer.src.Forms
                     
                     // Ensure document content is current before auto-saving
                     SyncContentForSave();
+                    var snapshotBeingSaved = TakeChangeSnapshot();
                     
                     // Create progress for large files only (non-intrusive)
                     IProgress<int>? progress = null;
@@ -1254,6 +1476,7 @@ namespace ModernTextViewer.src.Forms
                     
                     await FileService.SaveFileAsync(document.FilePath, document.Content, document.Hyperlinks, progress);
                     document.ResetDirty();
+                    savedSnapshot = snapshotBeingSaved;
                     autoSaveLabel.Text = $"Auto-saved: {DateTime.Now:HH:mm:ss}";
                     
                     // Brief confirmation, then restore
@@ -1829,6 +2052,14 @@ namespace ModernTextViewer.src.Forms
             {
                 isUndoRedoOperation = false;
             }
+
+            // TextBox_TextChanged skips undo/redo changes, so update the document here: keep its
+            // content current and mark it changed (also for a link-only undo) so auto-save sees it
+            string restoredText = textBox.Text;
+            document.Content = restoredText;
+            document.IsDirty = true;
+            lastTextContent = restoredText;
+            UpdateWordCount(restoredText);
         }
 
         private void PerformUndo()
@@ -2667,14 +2898,11 @@ namespace ModernTextViewer.src.Forms
                     }
                 }
                 
-                // Sync content from textBox to document
+                // Sync content from textBox to document. Showing a preview isn't an edit, so keep
+                // the dirty flag as it was (real edits already set it in TextBox_TextChanged)
+                bool wasDirty = document.IsDirty;
                 document.Content = textBox.Text;
-                
-                // Mark content as dirty if it has changed
-                if (!document.IsDirty && !string.IsNullOrEmpty(textBox.Text))
-                {
-                    document.IsDirty = true;
-                }
+                document.IsDirty = wasDirty;
                 
                 // Show content processing progress
                 bool isLargeContent = document.Content.Length > 10000; // 10KB threshold for user feedback
