@@ -14,15 +14,15 @@ ModernTextViewer opens common text files in one simple window. For Markdown, HTM
 
 ## Download
 
-**[See all downloads on the Releases page](https://github.com/dusancv22/ModernTextViewer/releases)**
+**[Download v2.1.0](https://github.com/dusancv22/ModernTextViewer/releases/tag/v2.1.0)**
 
-The most recent build you can download is [v1.0.1](https://github.com/dusancv22/ModernTextViewer/releases/tag/v1.0.1), from August 2025. (v2.0.0 has a higher number but is an older build.) v1.0.1 includes the editor and Markdown preview. It does not include features added later, such as PDF export, HTML, Word and Mermaid preview, and NFO support. To get everything described on this page, [build it from source](#getting-started).
+v2.1.0, from December 2026, includes all the features on this page. Download `ModernTextViewer-v2.1.0-win-x64.zip` from the release page, extract all the files and open `ModernTextViewer.exe`. You need:
 
-To run v1.0.1, download its zip file, extract all the files and open `ModernTextViewer.exe`. You need:
-
-- Windows 10 or 11
+- Windows 10 or 11, 64-bit
 - The [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0), which is not included in the zip
-- The [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) for preview. Windows 11 includes it, and most Windows 10 PCs already have it.
+- The [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) for preview and PDF export. Windows 11 includes it, and most Windows 10 PCs already have it.
+
+Older builds are on the [Releases page](https://github.com/dusancv22/ModernTextViewer/releases).
 
 ## Features
 
@@ -139,7 +139,7 @@ ModernTextViewer/
 
 ## Status and roadmap
 
-The features listed above work in the current source code, but not all of them are in a downloadable release yet.
+All the features listed above are in the [v2.1.0 release](https://github.com/dusancv22/ModernTextViewer/releases/tag/v2.1.0).
 
 Current limits:
 
